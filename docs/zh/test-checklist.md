@@ -396,7 +396,7 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/travel-credential' \
 
 入场、文本提交和查询均为客户端接口，详见[客户端 OpenAPI 文档](./openapi-client-api.md)。
 
-Adventure 1.0 另测三种情况。省略 `maxExperienceTimeSec` 时入场应获准 60 秒。逐一请求目标后端已配置的档位（默认 60、90、120 秒），核对回包时长。请求配置档位外的整数时应收到 `400004`。
+Adventure 1.0 另测三种情况。省略 `maxExperienceTimeSec` 时，核对回包时长是否为后端配置的默认值（通常为 60 秒）。逐一请求目标后端已配置的档位（默认 60、90、120 秒），核对回包时长。请求配置档位外的整数时，按 12 月 2 日版契约应收到 `400004`，仍使用旧契约的环境可能返回 `400000`。
 
 客户端回溯联调时还应断言：服务端按每个 act 约 4 秒将 `rewindToSec` 四舍五入到 act 边界，响应 `actualRewindToSec` 为实际落点，`resumedAtSec` 与其相等。
 

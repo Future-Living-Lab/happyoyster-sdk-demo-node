@@ -96,7 +96,7 @@ This demo assumes one user and one main API Key; it does not implement login, us
 
 ## Adventure models and session duration
 
-For an account with access to the model in the target environment, Adventure 1.0 defaults to 60 seconds. Its default tiers are 60, 90, and 120 seconds. The backend configuration determines which tiers are available. Adventure 2.0 accepts any integer from 60 through 180 seconds and also defaults to 60. Use the model and duration returned at entry to select controls and show the granted time.
+For an account with access to the model in the target environment, Adventure 1.0 uses the backend’s configured default duration (normally 60 seconds) and permitted tiers (60, 90, and 120 seconds by default). Adventure 2.0 accepts any integer from 60 through 180 seconds and defaults to 60. Use the model and duration returned at entry to select controls and show the granted time.
 
 For Android control coverage, the 125-second entry result, and the status of production RTC testing, see the [integration test checklist](./docs/en/test-checklist.md#android-integration-results).
 

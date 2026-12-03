@@ -396,7 +396,7 @@ The client enters through the SDK using its temporary key and `TRAVEL_TICKET`. U
 
 See the [client OpenAPI reference](./openapi-client-api.md) for the entry, text submission, and polling endpoints.
 
-For Adventure 1.0, omit `maxExperienceTimeSec` and check that entry grants 60 seconds. Test each tier enabled by the target backend (the default tiers are 60, 90, and 120 seconds), then request an integer outside the configured tiers and check for `400004`.
+For Adventure 1.0, omit `maxExperienceTimeSec` and compare the granted duration with the backend’s configured default (normally 60 seconds). Test each enabled tier (60, 90, and 120 seconds by default), then request an integer outside those tiers. The December 2 contract returns `400004` for this request. Older deployments may return `400000`.
 
 For client rewind integration, also assert that the server rounds `rewindToSec` to an act boundary using approximately four seconds per act, `actualRewindToSec` is the actual landing point, and `resumedAtSec` has the same value.
 

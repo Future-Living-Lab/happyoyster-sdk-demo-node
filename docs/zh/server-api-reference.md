@@ -120,7 +120,7 @@ ticket 有效期为 30 分钟，由 `enter-travel` 一次性消费。临时 API 
 
 `async=false` 会长时间占住 HTTP 请求，不建议作为服务端主路径。
 
-服务端负责世界管理、换票、Travel 历史与产物以及 ScriptList 全量更新。客户端 SDK 使用临时 Key 和 ticket 调用 `POST /openapi/v1/travels/enter-travel`。Adventure 2.0 接受 60–180 秒间的任意 JSON 整数 `maxExperienceTimeSec`，省略为 60 秒。Adventure 1.0 默认也是 60 秒，默认档位为 60、90、120 秒。可使用的模型以账号授权为准，实际档位由目标环境的后端配置决定。客户端从 `output.data.model` 确定本局能力，读取获准总秒数 `maxExperienceTimeSec`、继承的 `resolution` 与可空的实际像素尺寸 `width`、`height`。旧响应缺字段时按未知处理。随后读取 `output.data.noStreamAutoEndTimeoutSec`，轮询 `/openapi/v1/travels/status` 并按需上报 `clientStreamStatus` / `clientStreamStatusTimeMs`。若超时仍未见推流态（如 `rtcStatus=PUSHING`），调用 `POST /openapi/v1/travels/end` 并传 `failCode=TRAVEL_NO_STREAM_AUTO_END`。
+服务端负责世界管理、换票、Travel 历史与产物以及 ScriptList 全量更新。客户端 SDK 使用临时 Key 和 ticket 调用 `POST /openapi/v1/travels/enter-travel`。Adventure 2.0 接受 60–180 秒间的任意 JSON 整数 `maxExperienceTimeSec`，省略为 60 秒。Adventure 1.0 省略时长时采用后端配置的默认值，通常为 60 秒。允许的档位由目标环境的后端配置，默认是 60、90、120 秒。可使用的模型以账号授权为准。客户端从 `output.data.model` 确定本局能力，读取获准总秒数 `maxExperienceTimeSec`、继承的 `resolution` 与可空的实际像素尺寸 `width`、`height`。旧响应缺字段时按未知处理。随后读取 `output.data.noStreamAutoEndTimeoutSec`，轮询 `/openapi/v1/travels/status` 并按需上报 `clientStreamStatus` / `clientStreamStatusTimeMs`。若超时仍未见推流态（如 `rtcStatus=PUSHING`），调用 `POST /openapi/v1/travels/end` 并传 `failCode=TRAVEL_NO_STREAM_AUTO_END`。
 
 目标环境支持 Adventure 文本指令时，客户端可在运行中调用 `POST /openapi/v1/travels/instruct`。响应中的 `accepted=true` 表示已受理。逐条执行结果见 `GET /openapi/v1/travels/status` 响应中的 `data.userInstructions[].status`。预设按键沿用 RTC DataChannel。
 
