@@ -88,6 +88,7 @@ During testing it is recommended to record these variables:
 
 ```bash
 WORLD_ID='fill in encryptedWorldId after creating a world'
+WORLD_MODE=2  # Use the mode from world creation: 1 for Adventure, 2 for Directing, 3 for Acting.
 TRAVEL_TICKET='fill in ticket after getting the Travel ticket'
 TRAVEL_ID='fill in encryptedTravelId once a client-side Travel exists'
 ```
@@ -183,12 +184,12 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   }'
 ```
 
-Keep `mode=2` in the query when listing Worlds; add `X-Happy-Oyster-Mode: 2` to follow-up requests such as build status, detail, Travel ticket, and deletion. For example:
+Set `WORLD_ID` to the ID returned by creation and `WORLD_MODE` to the mode of that world. World lists use `mode` in the query. Send the same mode in the header for build status, detail, credential exchange, and deletion.
 
 ```bash
-curl -sS 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10&mode=2'
-curl -sS 'http://127.0.0.1:3000/server-api/worlds/build-status?encryptedWorldId=ENC_WORLD' \
-  -H 'X-Happy-Oyster-Mode: 2'
+curl -sS "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10&mode=$WORLD_MODE"
+curl -sS "http://127.0.0.1:3000/server-api/worlds/build-status?encryptedWorldId=$WORLD_ID" \
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
 Adventure first_frame example:
@@ -249,6 +250,7 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
 Main request parameters:
 
 - `mode`: required, `1=adventure`, `2=directing`, `3=acting`.
+- On a deployment that supports Adventure 2.0, create two worlds with the same inputs, once omitting `model` and once providing an authorized model. Compare `output.data.model` with the expected binding for each. Expect `400005` for an unsupported or mode-incompatible model and a Bailian entitlement error for an unauthorized account. Verify that neither failure creates a world with a fallback model.
 - `async`: optional, defaults to `true`; `false` waits synchronously, which can take up to 120 seconds.
 - `prompt`: required for Adventure / Acting first_frame and Directing simple; ScriptList uses `scriptList.synopsis` instead.
 - `eventStyle`: optional, `normal` / `dramatic`.
@@ -266,6 +268,7 @@ Key fields to check on success:
 - `output.data.encryptedWorldId`: save as `WORLD_ID`.
 - `output.data.status`: usually `generating`, but may also be `ready` directly.
 - `output.data.firstFrame`: first-frame information.
+- Check that `output.data.model` matches the explicit selection or server default. Record it for subsequent world queries.
 
 Next step: poll the build status with `WORLD_ID`.
 
@@ -283,7 +286,7 @@ Example:
 
 ```bash
 curl -sS "http://127.0.0.1:3000/server-api/worlds/build-status?encryptedWorldId=$WORLD_ID" \
-  -H 'X-Happy-Oyster-Mode: 2'
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
 Query parameters:
@@ -295,6 +298,8 @@ Key fields to check on success:
 - `output.data.status`: `generating` / `ready` / `failed`.
 - `output.data.name`: usually only has a value after `ready`.
 - `output.data.mode`: usually only has a value after `ready`.
+- Compare `output.data.model` with the model recorded at creation in generating, ready, and failed fixtures.
+- For a world with known dimensions, compare `output.data.width` and `output.data.height` with the actual pixels. Check an unknown-dimensions fixture too. The fields can be `null` or absent from older responses.
 - `output.data.firstFrame`: first-frame information.
 
 Next step: after `ready`, query the world detail, or get the Travel ticket directly.
@@ -313,7 +318,7 @@ Example:
 
 ```bash
 curl -sS "http://127.0.0.1:3000/server-api/worlds/detail?encryptedWorldId=$WORLD_ID" \
-  -H 'X-Happy-Oyster-Mode: 2'
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
 Query parameters:
@@ -329,6 +334,7 @@ Key fields to check on success:
 - `output.data.prompt`
 - `output.data.previewUrl`
 - `output.data.creationModel`
+- Verify that `output.data.model` matches the creation record.
 - `output.data.eventStyle`
 - `output.data.perspective`
 - `output.data.uploadMode`
@@ -362,7 +368,7 @@ Example:
 
 ```bash
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/travel-credential' \
-  -H 'X-Happy-Oyster-Mode: 2' \
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
   -H 'Content-Type: application/json' \
   -d "{\"encryptedWorldId\":\"$WORLD_ID\"}"
 ```
@@ -375,11 +381,28 @@ Key fields to check on success:
 
 - `output.data.ticket`: save as `TRAVEL_TICKET` and hand it to the App / Web client together with the token.
 - `output.data.expiresIn`: 1800 seconds (30 minutes); the ticket can be consumed only once.
-- `output.data.encryptedWorldId`
+- `output.data.encryptedWorldId` must match the `WORLD_ID` used to request the ticket.
 
-Next step: return both token and ticket to the client. The client authenticates `POST /openapi/v1/travels/enter-travel` with the token and sends the ticket in the body. For Adventure it may also pass the JSON integer `maxExperienceTimeSec=60/90/120`; omission defaults to 60 and Directing ignores it. Assert that the response returns the effective `maxExperienceTimeSec` for Adventure and `null` for Directing, while an invalid type or tier returns `400000`. The client then owns RTC / playback and runtime controls. The server continues to own World management, credential exchange, Travel history, and artifacts. Refreshing the token does not require a new ticket.
+The client enters through the SDK using its temporary key and `TRAVEL_TICKET`. Use an account authorized for Adventure 2.0 in the target environment for the cases below. The public demo routes `mode=1` to its configured production Adventure App ID. Obtain a fresh ticket for each independent successful entry, and end that Travel before the next case. Refreshing the temporary key by itself does not require another ticket.
+
+| Case | Expected result |
+| --- | --- |
+| Omit `resolution` or request `720p` at world creation, then enter without a resolution parameter | `output.data.resolution` is `480p` or `720p` respectively, and `output.data.model` identifies the bound model. Check actual `width` and `height` when available and accept null dimensions |
+| Omit `maxExperienceTimeSec`, or pass the integers `60`, `125`, and `180` in separate entries | `output.data.maxExperienceTimeSec` is `60`, `60`, `125`, and `180` respectively |
+| Send the string `"125"` or the fraction `60.5`, then test integers `59` and `181` | Invalid types return `400003`; out-of-range integers return `400004`. An out-of-range request leaves the ticket unused. Retry that ticket with `125` and verify successful entry. |
+| Try `1080p`, or use a test world with incompatible stored data | Invalid resolution at creation returns `400000`. At entry, incompatible artifacts return `409001` and an invalid stored tier returns `409002`. To switch models, create a new world and exchange its ID for a ticket |
+| With text enabled, resubmit the same text with surrounding whitespace while generation is active in the same Travel and session | Both submissions return `accepted=true` with a single original row in `userInstructions[]`. A queued-only instruction is outside this window. `EXECUTED` confirms publication, `DEPRECATED` includes replacement or cancellation before publication, and `UNKNOWN` calls for continued polling |
+| Test fixtures with an unavailable text processor or an enqueue failure | Submission fails with `output.code=500002` or `500003` respectively |
+
+See the [client OpenAPI reference](./openapi-client-api.md) for the entry, text submission, and polling endpoints.
+
+For Adventure 1.0, omit `maxExperienceTimeSec` and check that entry grants 60 seconds. Test each tier enabled by the target backend (the default tiers are 60, 90, and 120 seconds), then request an integer outside the configured tiers and check for `400004`.
 
 For client rewind integration, also assert that the server rounds `rewindToSec` to an act boundary using approximately four seconds per act, `actualRewindToSec` is the actual landing point, and `resumedAtSec` has the same value.
+
+#### Android integration results
+
+On a physical Android device, a test fixture supplied a running session and verified that each of the 19 Adventure 2.0 buttons emitted the expected SDK command. The video effect of each command remains unverified. In a separate API check, a region-matched Singapore staging route granted 125 seconds for the same test world and ended the session with `completed`. The public Android demo obtained a ticket through the default shared trial route, but entry failed. RTC with a production account remains unverified.
 
 ### 5.1 Optional: Full ScriptList Update (Server-Side)
 
@@ -391,19 +414,10 @@ Endpoint:
 POST /server-api/travels/update-script
 ```
 
-Example:
+Set `TRAVEL_ID` to the ID of the active ScriptList Travel, then generate the request with 45 acts.
 
 ```bash
-curl -sS -X POST 'http://127.0.0.1:3000/server-api/travels/update-script' \
-  -H 'X-Happy-Oyster-Mode: 2' \
-  -H 'Content-Type: application/json' \
-  -d @scriptlist-update.json
-```
-
-Generate a valid example containing exactly 45 acts:
-
-```bash
-node - <<'NODE'
+node - "$TRAVEL_ID" <<'NODE'
 const fs = require('node:fs');
 const acts = Array.from({ length: 45 }, (_, index) => ({
   turn: index + 1,
@@ -411,9 +425,18 @@ const acts = Array.from({ length: 45 }, (_, index) => ({
 }));
 fs.writeFileSync(
   'scriptlist-update.json',
-  JSON.stringify({ encryptedTravelId: 'TRAVEL_ID_FROM_ENTER_TRAVEL', scriptList: { acts } }, null, 2)
+  JSON.stringify({ encryptedTravelId: process.argv[2], scriptList: { acts } }, null, 2)
 );
 NODE
+```
+
+Send the generated file through the Directing route.
+
+```bash
+curl -sS -X POST 'http://127.0.0.1:3000/server-api/travels/update-script' \
+  -H 'X-Happy-Oyster-Mode: 2' \
+  -H 'Content-Type: application/json' \
+  -d @scriptlist-update.json
 ```
 
 `scriptList.acts` must contain exactly 45 items ordered as every continuous turn from 1 through 45. Test 44/46 items, duplicate or out-of-order turns, empty content, per-act / total overflow, and invalid `cameraType` / `shotSize` / `cut`; each must return `400000`. The upstream only consumes acts; `subjects` and world-level fields such as `synopsis` keep the values stored at world creation time. Calling `instruct` for a ScriptList world must still return `403006 INSTRUCT_NOT_ALLOWED`.
@@ -431,8 +454,8 @@ GET /server-api/worlds
 Example:
 
 ```bash
-curl -sS 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&mode=2'
-curl -sS 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&status=ready&mode=2'
+curl -sS "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&mode=$WORLD_MODE"
+curl -sS "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&status=ready&mode=$WORLD_MODE"
 ```
 
 Query parameters:
@@ -456,6 +479,7 @@ Main fields in `items[]`:
 - `name`
 - `status`
 - `mode`
+- `model` identifies the creation model for this item. Match `items[].model` to the creation record for its `encryptedWorldId`. Include worlds created with different models and verify pagination.
 - `perspective`
 - `creationModel`
 - `uploadMode`
@@ -475,9 +499,9 @@ Example:
 
 ```bash
 curl -sS 'http://127.0.0.1:3000/server-api/travels?page=1&pageSize=20' \
-  -H 'X-Happy-Oyster-Mode: 2'
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 curl -sS "http://127.0.0.1:3000/server-api/travels?page=1&pageSize=20&encryptedWorldId=$WORLD_ID" \
-  -H 'X-Happy-Oyster-Mode: 2'
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
 Query parameters:
@@ -518,7 +542,7 @@ Example:
 
 ```bash
 curl -sS "http://127.0.0.1:3000/server-api/travels/artifacts?encryptedTravelId=$TRAVEL_ID" \
-  -H 'X-Happy-Oyster-Mode: 2'
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
 Query parameters:
@@ -556,7 +580,7 @@ Example:
 
 ```bash
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds/delete' \
-  -H 'X-Happy-Oyster-Mode: 2' \
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
   -H 'Content-Type: application/json' \
   -d "{\"encryptedWorldId\":\"$WORLD_ID\"}"
 ```

@@ -296,6 +296,7 @@ test("routes reject missing or conflicting mode values", async () => {
 test("POST /server-api/worlds forwards first_frame fields", async () => {
   const requestBody = {
     mode: 1,
+    model: "example-adventure-model",
     async: true,
     perspective: "first_person",
     prompt: "A neon oyster market at night",
@@ -304,6 +305,9 @@ test("POST /server-api/worlds forwards first_frame fields", async () => {
       url: "https://cdn.example.com/landscape.jpg",
       referenceType: "default",
     },
+  };
+  const upstream = {
+    output: { code: 0, data: { encryptedWorldId: "world-1", model: requestBody.model } },
   };
 
   const baseUrl = await startTestServer(async (url, init) => {
@@ -314,7 +318,7 @@ test("POST /server-api/worlds forwards first_frame fields", async () => {
     assert.equal(init.method, "POST");
     assert.equal(init.headers.authorization, "Bearer sk-test");
     assert.deepEqual(JSON.parse(Buffer.from(init.body).toString("utf8")), requestBody);
-    return new Response(JSON.stringify({ code: 0, data: { id: 1 } }), {
+    return new Response(JSON.stringify(upstream), {
       status: 200,
       headers: {
         "content-type": "application/json",
@@ -331,7 +335,7 @@ test("POST /server-api/worlds forwards first_frame fields", async () => {
   });
 
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { code: 0, data: { id: 1 } });
+  assert.deepEqual(await response.json(), upstream);
 });
 
 test("POST /server-api/worlds forwards scriptlist base64 image refs", async () => {

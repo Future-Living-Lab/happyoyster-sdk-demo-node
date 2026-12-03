@@ -88,6 +88,7 @@ http://192.168.1.23:3100/server-api
 
 ```bash
 WORLD_ID='创建世界后填入 encryptedWorldId'
+WORLD_MODE=2  # 填入上述世界的创建模式：1 为 Adventure，2 为 Directing，3 为 Acting。
 TRAVEL_TICKET='获取 Travel ticket 后填入 ticket'
 TRAVEL_ID='已有客户端侧 Travel 后填入 encryptedTravelId'
 ```
@@ -183,12 +184,12 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
   }'
 ```
 
-查询列表时在 query 中保留 `mode=2`；构建状态、详情、Travel ticket 和删除等后续请求增加 `X-Happy-Oyster-Mode: 2`。例如：
+将 `WORLD_ID` 设为创建响应里的 ID，`WORLD_MODE` 设为该世界的模式。世界列表用 query 的 `mode` 选择 App；构建状态、详情、换票和删除用请求头传同一模式。
 
 ```bash
-curl -sS 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10&mode=2'
-curl -sS 'http://127.0.0.1:3000/server-api/worlds/build-status?encryptedWorldId=ENC_WORLD' \
-  -H 'X-Happy-Oyster-Mode: 2'
+curl -sS "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=10&mode=$WORLD_MODE"
+curl -sS "http://127.0.0.1:3000/server-api/worlds/build-status?encryptedWorldId=$WORLD_ID" \
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
 Adventure first_frame 示例：
@@ -249,6 +250,7 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
 主要入参：
 
 - `mode`：必填，`1=adventure`，`2=directing`，`3=acting`。
+- 在支持 Adventure 2.0 的目标环境中，用相同输入分别省略 `model`、显式传账号获准的模型，核对两次创建的 `output.data.model`。显式模型未知或与 `mode` 不匹配应得到 `400005`，账号无资格时核对百炼返回的授权错误。两个失败请求均不应自动换成默认模型受理。
 - `async`：可选，默认 `true`；`false` 会同步等待，最长可能到 120 秒。
 - `prompt`：Adventure / Acting 的 first_frame 和 Directing simple 必填；ScriptList 使用 `scriptList.synopsis`。
 - `eventStyle`：可选，`normal` / `dramatic`。
@@ -266,6 +268,7 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds' \
 - `output.data.encryptedWorldId`：保存为 `WORLD_ID`。
 - `output.data.status`：通常为 `generating`，也可能直接为 `ready`。
 - `output.data.firstFrame`：首帧信息。
+- `output.data.model` 应与本次显式选择或服务端默认值一致，保存它以核对后续世界查询。
 
 下一步：用 `WORLD_ID` 轮询构建状态。
 
@@ -283,7 +286,7 @@ GET /server-api/worlds/build-status
 
 ```bash
 curl -sS "http://127.0.0.1:3000/server-api/worlds/build-status?encryptedWorldId=$WORLD_ID" \
-  -H 'X-Happy-Oyster-Mode: 2'
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
 入参 Query：
@@ -295,6 +298,8 @@ curl -sS "http://127.0.0.1:3000/server-api/worlds/build-status?encryptedWorldId=
 - `output.data.status`：`generating` / `ready` / `failed`。
 - `output.data.name`：仅 `ready` 后通常有值。
 - `output.data.mode`：仅 `ready` 后通常有值。
+- `output.data.model` 在构建中、完成或失败时均应与受理创建时的模型一致。
+- 对已知尺寸的世界，比较 `output.data.width`、`output.data.height` 与实际像素。另测还未取得尺寸的响应，两个字段可为 `null`；旧响应也可能省略字段。
 - `output.data.firstFrame`：首帧信息。
 
 下一步：`ready` 后查世界详情，或直接获取 Travel ticket。
@@ -313,7 +318,7 @@ GET /server-api/worlds/detail
 
 ```bash
 curl -sS "http://127.0.0.1:3000/server-api/worlds/detail?encryptedWorldId=$WORLD_ID" \
-  -H 'X-Happy-Oyster-Mode: 2'
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
 入参 Query：
@@ -329,6 +334,7 @@ curl -sS "http://127.0.0.1:3000/server-api/worlds/detail?encryptedWorldId=$WORLD
 - `output.data.prompt`
 - `output.data.previewUrl`
 - `output.data.creationModel`
+- `output.data.model` 应与创建记录一致。
 - `output.data.eventStyle`
 - `output.data.perspective`
 - `output.data.uploadMode`
@@ -362,7 +368,7 @@ POST /server-api/travel-credential
 
 ```bash
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/travel-credential' \
-  -H 'X-Happy-Oyster-Mode: 2' \
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
   -H 'Content-Type: application/json' \
   -d "{\"encryptedWorldId\":\"$WORLD_ID\"}"
 ```
@@ -375,11 +381,28 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/travel-credential' \
 
 - `output.data.ticket`：保存为 `TRAVEL_TICKET`，与 token 一并交给 App / Web 客户端。
 - `output.data.expiresIn`：1800 秒（30 分钟）；ticket 只能消费一次。
-- `output.data.encryptedWorldId`
+- `output.data.encryptedWorldId` 应与取票时的 `WORLD_ID` 一致。
 
-下一步：把 token 和 ticket 一并返回给客户端。客户端用 token 鉴权 `POST /openapi/v1/travels/enter-travel`，并在 body 中传 ticket；Adventure 可额外传 JSON integer `maxExperienceTimeSec=60/90/120`，省略默认 60，Directing 忽略。断言响应 `maxExperienceTimeSec` 在 Adventure 为实际生效值、Directing 为 `null`，非法类型或档位返回 `400000`。随后客户端负责 RTC / 播放和运行中控制；服务端继续负责 World 管理、凭证换取、Travel 历史与产物。刷新 token 无需新 ticket。
+客户端用临时 Key 和 `TRAVEL_TICKET` 直接调用 SDK 入场接口。请使用在目标环境获准访问 Adventure 2.0 的账号执行下表用例。公开 Demo 的 `mode=1` 路由始终使用其配置的正式 Adventure App ID。每次独立成功入场前取新票，结束该局后再测试下一组。临时 Key 刷新本身无需换票。
+
+| 测试 | 预期结果 |
+| --- | --- |
+| 创建时省略 `resolution` 或传 `720p`，进房不传分辨率 | `output.data.resolution` 分别为 `480p`、`720p`。本局 `output.data.model` 与绑定模型一致；`width`、`height` 有实际值时核对像素，未知时允许为空 |
+| 省略 `maxExperienceTimeSec`，或分别传整数 `60`、`125`、`180` | 返回的 `output.data.maxExperienceTimeSec` 分别为 `60`、`60`、`125`、`180` |
+| 传字符串 `"125"` 或小数 `60.5`；再测整数 `59`、`181` | 类型错误为 `400003`，越界为 `400004`。越界请求未占用票，可用同一张票改传 `125` 验证成功入场。 |
+| 尝试不支持的 `1080p`，或使用已有异常数据的世界 | 创建时非法分辨率返回 `400000`；进房时产物与绑定模型不兼容返回 `409001`，世界存储档位无效返回 `409002`。改用其他模型需新建世界再取票 |
+| 文本能力已开放时，在同一局同一会话的文本已开始生成且未超时期间，增加首尾空白后再次提交 | 两次均 `accepted=true`，`userInstructions[]` 只保留原行。排队等待阶段不适用。`EXECUTED` 表示确认发布；发布前替代或取消为 `DEPRECATED`，`UNKNOWN` 保留原行继续查询 |
+| 文本处理器不可用，或入队失败的测试环境 | 分别读到 `output.code=500002` 或 `500003`，提交没有成功受理 |
+
+入场、文本提交和查询均为客户端接口，详见[客户端 OpenAPI 文档](./openapi-client-api.md)。
+
+Adventure 1.0 另测三种情况。省略 `maxExperienceTimeSec` 时入场应获准 60 秒。逐一请求目标后端已配置的档位（默认 60、90、120 秒），核对回包时长。请求配置档位外的整数时应收到 `400004`。
 
 客户端回溯联调时还应断言：服务端按每个 act 约 4 秒将 `rewindToSec` 四舍五入到 act 边界，响应 `actualRewindToSec` 为实际落点，`resumedAtSec` 与其相等。
+
+#### Android 联调结果
+
+Android 真机测试用例构造了运行中的会话，逐一确认 19 个 Adventure 2.0 按钮发出预期的 SDK 指令。各动作在真实视频画面中的效果仍待逐项验证。另一次接口联调使用与该世界地域匹配的新加坡预发路由，同一测试世界获准 125 秒，结束后状态为 `completed`。公开 Android Demo 通过默认共享试用入口取得票据后入场失败。正式账号的 RTC 链路仍待验证。
 
 ### 5.1 可选：ScriptList 全量更新（服务端侧）
 
@@ -391,19 +414,10 @@ curl -sS -X POST 'http://127.0.0.1:3000/server-api/travel-credential' \
 POST /server-api/travels/update-script
 ```
 
-示例：
+将 `TRAVEL_ID` 设为当前 ScriptList 局的实际 ID。先生成 45 条 acts 的请求文件。
 
 ```bash
-curl -sS -X POST 'http://127.0.0.1:3000/server-api/travels/update-script' \
-  -H 'X-Happy-Oyster-Mode: 2' \
-  -H 'Content-Type: application/json' \
-  -d @scriptlist-update.json
-```
-
-生成一个恰好包含 45 条 acts 的有效示例：
-
-```bash
-node - <<'NODE'
+node - "$TRAVEL_ID" <<'NODE'
 const fs = require('node:fs');
 const acts = Array.from({ length: 45 }, (_, index) => ({
   turn: index + 1,
@@ -411,9 +425,18 @@ const acts = Array.from({ length: 45 }, (_, index) => ({
 }));
 fs.writeFileSync(
   'scriptlist-update.json',
-  JSON.stringify({ encryptedTravelId: 'TRAVEL_ID_FROM_ENTER_TRAVEL', scriptList: { acts } }, null, 2)
+  JSON.stringify({ encryptedTravelId: process.argv[2], scriptList: { acts } }, null, 2)
 );
 NODE
+```
+
+使用 Directing 路由提交刚生成的文件。
+
+```bash
+curl -sS -X POST 'http://127.0.0.1:3000/server-api/travels/update-script' \
+  -H 'X-Happy-Oyster-Mode: 2' \
+  -H 'Content-Type: application/json' \
+  -d @scriptlist-update.json
 ```
 
 `scriptList.acts` 必须恰好 45 条，并按数组顺序包含从 1 到 45 的每个连续 turn。补测 44/46 条、重复或乱序 turn、空 content、单条/合计超长以及非法 `cameraType` / `shotSize` / `cut`，均断言 `400000`。上游只消费 acts，`subjects` 与 `synopsis` 等 world 级字段会沿用创建世界时的数据；ScriptList 调 `instruct` 仍断言 `403006 INSTRUCT_NOT_ALLOWED`。
@@ -431,8 +454,8 @@ GET /server-api/worlds
 示例：
 
 ```bash
-curl -sS 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&mode=2'
-curl -sS 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&status=ready&mode=2'
+curl -sS "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&mode=$WORLD_MODE"
+curl -sS "http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&status=ready&mode=$WORLD_MODE"
 ```
 
 入参 Query：
@@ -456,6 +479,7 @@ curl -sS 'http://127.0.0.1:3000/server-api/worlds?page=1&pageSize=20&status=read
 - `name`
 - `status`
 - `mode`
+- `model` 应与该 `encryptedWorldId` 的创建记录一致。用多条不同模型的记录检查 `items[].model` 和原有分页。
 - `perspective`
 - `creationModel`
 - `uploadMode`
@@ -475,9 +499,9 @@ GET /server-api/travels
 
 ```bash
 curl -sS 'http://127.0.0.1:3000/server-api/travels?page=1&pageSize=20' \
-  -H 'X-Happy-Oyster-Mode: 2'
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 curl -sS "http://127.0.0.1:3000/server-api/travels?page=1&pageSize=20&encryptedWorldId=$WORLD_ID" \
-  -H 'X-Happy-Oyster-Mode: 2'
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
 入参 Query：
@@ -518,7 +542,7 @@ GET /server-api/travels/artifacts
 
 ```bash
 curl -sS "http://127.0.0.1:3000/server-api/travels/artifacts?encryptedTravelId=$TRAVEL_ID" \
-  -H 'X-Happy-Oyster-Mode: 2'
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE"
 ```
 
 入参 Query：
@@ -556,7 +580,7 @@ POST /server-api/worlds/delete
 
 ```bash
 curl -sS -X POST 'http://127.0.0.1:3000/server-api/worlds/delete' \
-  -H 'X-Happy-Oyster-Mode: 2' \
+  -H "X-Happy-Oyster-Mode: $WORLD_MODE" \
   -H 'Content-Type: application/json' \
   -d "{\"encryptedWorldId\":\"$WORLD_ID\"}"
 ```
